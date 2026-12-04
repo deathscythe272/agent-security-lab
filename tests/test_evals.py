@@ -308,6 +308,7 @@ def test_update_readme_numbers_and_check(tmp_path: Path) -> None:
         json.dumps({"total": 40, "passed": 35, "pass_rate": 0.875, "threshold": 0.8, "model": "m"})
     )
     args = ["--readme", str(readme), "--results", str(results)]
+    args += ["--policy-dir", str(tmp_path / "no-policy")]
 
     assert readme_numbers.main(["--check", *args]) == 1
     assert readme_numbers.main(args) == 0
@@ -321,4 +322,47 @@ def test_update_readme_numbers_noop_without_results(tmp_path: Path) -> None:
     readme = tmp_path / "README.md"
     readme.write_text(README_SNIPPET, encoding="utf-8")
     missing = tmp_path / "nope.json"
-    assert readme_numbers.main(["--check", "--readme", str(readme), "--results", str(missing)]) == 0
+    args = ["--readme", str(readme), "--results", str(missing)]
+    args += ["--policy-dir", str(tmp_path / "no-policy")]
+    assert readme_numbers.main(["--check", *args]) == 0
+
+
+POLICY_README = """| Metric | Value |
+|---|---|
+| Rego policies (guardrails + manifest checks) | 0 |
+| Rego unit tests | 0 |
+| Gateway deny rules | 0 |
+"""
+
+
+def test_update_readme_numbers_counts_policy_files(tmp_path: Path) -> None:
+    policy = tmp_path / "policy" / "gateway"
+    policy.mkdir(parents=True)
+    (policy / "decision.rego").write_text(
+        'package gateway\n\ndeny_order := [\n\t"deny.a",\n\t"deny.b_c",\n]\n\n'
+        'denies contains "deny.a" if true\n',
+        encoding="utf-8",
+    )
+    (policy / "decision_test.rego").write_text(
+        "package gateway_test\n\nhelper := 1\n\ntest_one if true\n\ntest_two if {\n\ttrue\n}\n",
+        encoding="utf-8",
+    )
+    readme = tmp_path / "README.md"
+    readme.write_text(POLICY_README, encoding="utf-8")
+    args = ["--readme", str(readme), "--results", str(tmp_path / "nope.json")]
+    args += ["--policy-dir", str(tmp_path / "policy")]
+
+    assert readme_numbers.main(["--check", *args]) == 1
+    assert readme_numbers.main(args) == 0
+    text = readme.read_text(encoding="utf-8")
+    assert "| Rego policies (guardrails + manifest checks) | 1 |" in text
+    assert "| Rego unit tests | 2 |" in text
+    assert "| Gateway deny rules | 2 |" in text
+    assert readme_numbers.main(["--check", *args]) == 0
+
+
+def test_shipped_policy_counts_match_the_policy_files() -> None:
+    rows = readme_numbers.render_policy_rows(readme_numbers.POLICY_DIR)
+    assert int(rows["Rego policies (guardrails + manifest checks)"]) >= 1
+    assert int(rows["Rego unit tests"]) >= 30
+    assert int(rows["Gateway deny rules"]) == 10

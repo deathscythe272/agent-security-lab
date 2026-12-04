@@ -19,16 +19,37 @@ jobs:
           python-version: "3.12"
           cache: pip
 
+      - name: Install Open Policy Agent (OPA)
+        uses: open-policy-agent/setup-opa@v2
+        with:
+          version: "1.23.0"
+
       - name: Install
         run: python -m pip install -e ".[dev]"
 
       - name: Lint
         run: ruff check . && ruff format --check .
 
+      - name: Rego policy check
+        run: opa check --strict policy/gateway
+
+      - name: Rego unit tests
+        run: opa test -v policy/gateway
+
       - name: Test
+        env:
+          REQUIRE_OPA: "1"
         run: pytest --cov=src --cov=evals --cov-report=term-missing
 
-      - name: README numbers match committed eval results
+      # Runs the end-to-end tests again by name so the log shows each one: an allowed
+      # call, a denied call, an audit chain that verifies, and a failed verification
+      # after a line is altered.
+      - name: Gateway end to end
+        env:
+          REQUIRE_OPA: "1"
+        run: pytest tests/test_gateway_e2e.py -vv
+
+      - name: README numbers match eval results and policy files
         run: python scripts/update_readme_numbers.py --check
 
   evals:
