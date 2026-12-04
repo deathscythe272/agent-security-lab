@@ -1,0 +1,27 @@
+{
+  "gateway_config": {
+    "audience": "agent-gateway",
+    "issuer": "lab-issuer",
+    "max_token_lifetime_seconds": 300,
+    "session_call_budget": 5,
+    "passthrough_methods": [
+      "initialize",
+      "notifications/cancelled",
+      "notifications/initialized",
+      "ping",
+      "server/discover",
+      "tools/list"
+    ],
+    "tools": {
+      "read_note": {
+        "arguments": {
+          "name": {
+            "type": "string",
+            "max_length": 64,
+            "pattern": "^[a-z0-9_-]+$"
+          }
+        }
+      }
+    }
+  }
+}
