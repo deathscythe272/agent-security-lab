@@ -67,6 +67,15 @@ token_verified if {
 
 claims := input.token.claims
 
+# Type checks on input are wrapped in helper rules. `not is_number(input.x)` does not
+# fire when input.x is missing, because the missing value makes the whole rule body
+# undefined. `not helper` does fire. Each helper has a unit test with the field removed.
+clock_is_number if is_number(input.now)
+
+call_count_is_number if is_number(input.session.calls_allowed)
+
+arguments_is_object if is_object(input.arguments)
+
 required_claims := {"iss", "aud", "sub", "sid", "jti", "iat", "exp"}
 
 claims_complete if {
@@ -117,7 +126,7 @@ denies contains "deny.token_claims" if {
 denies contains "deny.token_expired" if {
 	is_tool_call
 	claims_complete
-	not is_number(input.now)
+	not clock_is_number
 }
 
 denies contains "deny.token_expired" if {
@@ -157,7 +166,7 @@ denies contains "deny.tool_not_allowlisted" if {
 denies contains "deny.argument_limit" if {
 	is_tool_call
 	tool_allowlisted
-	not is_object(input.arguments)
+	not arguments_is_object
 }
 
 # An argument the allowlist entry does not name.
@@ -193,7 +202,7 @@ argument_within_limits(value, spec) if {
 
 denies contains "deny.session_budget" if {
 	is_tool_call
-	not is_number(input.session.calls_allowed)
+	not call_count_is_number
 }
 
 denies contains "deny.session_budget" if {

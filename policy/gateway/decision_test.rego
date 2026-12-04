@@ -222,6 +222,17 @@ test_deny_arguments_not_an_object if {
 	d.rule == "deny.argument_limit"
 }
 
+test_deny_arguments_key_missing if {
+	d := decide(without_arguments)
+	d.allow == false
+	d.rule == "deny.argument_limit"
+}
+
+test_deny_arguments_null if {
+	d := decide(with_arguments(null))
+	d.rule == "deny.argument_limit"
+}
+
 test_deny_session_budget_spent if {
 	d := decide(object.union(good_call, {"session": {"calls_allowed": 2}}))
 	d.allow == false

@@ -202,7 +202,7 @@ These are filled in by code, not by hand. `scripts/update_readme_numbers.py` wri
 |---|---|
 | Gateway deny rules | 10 |
 | Rego policies (guardrails + manifest checks) | 1 |
-| Rego unit tests | 33 |
+| Rego unit tests | 35 |
 | Detection checks in `mcpscan` | 0 |
 | Supply chain gates in CI | 0 |
 | Detections over the audit log | 0 |
