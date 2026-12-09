@@ -100,11 +100,15 @@ class Gateway:
             token = meta.get(tokens.TOKEN_META_KEY) if isinstance(meta, dict) else None
             facts = tokens.verify(token, self._public_key)
             session = facts.verified_claim("sid")
+            jti = facts.verified_claim("jti")
+            token_facts = facts.as_policy_input()
+            # Another fact, not a decision: has an allowed call already carried this id?
+            token_facts["jti_seen"] = jti is not None and self._audit.token_id_spent(jti)
             input_doc.update(
                 {
                     "tool": tool,
                     "arguments": arguments,
-                    "token": facts.as_policy_input(),
+                    "token": token_facts,
                     "session": {"calls_allowed": self._calls_allowed.get(session or "", 0)},
                 }
             )

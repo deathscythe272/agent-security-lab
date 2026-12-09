@@ -114,25 +114,54 @@ def verify_file(path: Path, expect_head: str | None = None) -> VerifyResult:
     return verify_lines(_read_lines(path), expect_head)
 
 
+def spent_token_ids(lines: list[str]) -> set[str]:
+    """Token ids (`jti`) of every allowed tools/call in already-verified lines.
+
+    A token id is spent once a call carrying it was allowed. Denied calls do not spend it,
+    so a token that was refused for another reason can still be used once.
+    """
+    spent: set[str] = set()
+    for line in lines:
+        record = json.loads(line)
+        if record["method"] == "tools/call" and record["decision"] == "allow":
+            jti = record["jti"]
+            if isinstance(jti, str) and jti:
+                spent.add(jti)
+    return spent
+
+
 class AuditLog:
-    """Writer. Verifies any existing chain on open and continues it."""
+    """Writer. Verifies any existing chain on open and continues it.
+
+    The log is also the gateway's memory of spent token ids: on open, the ids of every
+    allowed tools/call in the verified chain are loaded, so replay protection survives a
+    restart without a second store.
+    """
 
     def __init__(self, path: Path) -> None:
         self._path = path
         self._lock = threading.Lock()
         self._seq = 0
         self._prev = GENESIS_HASH
+        self._spent: set[str] = set()
         if path.exists():
-            existing = verify_file(path)
+            lines = _read_lines(path)
+            existing = verify_lines(lines)
             if not existing.ok:
                 raise AuditChainError(f"{path}: {existing.error}")
             self._seq = existing.records
             self._prev = existing.head
+            self._spent = spent_token_ids(lines)
         self._fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
 
     @property
     def head(self) -> str:
         return self._prev
+
+    def token_id_spent(self, jti: str) -> bool:
+        """Whether an allowed tools/call carrying this token id is already in the chain."""
+        with self._lock:
+            return jti in self._spent
 
     def append(
         self,
@@ -167,6 +196,8 @@ class AuditLog:
             os.fsync(self._fd)
             self._seq = record["seq"]
             self._prev = record["hash"]
+            if method == "tools/call" and decision == "allow" and jti:
+                self._spent.add(jti)
             return record
 
     def close(self) -> None:

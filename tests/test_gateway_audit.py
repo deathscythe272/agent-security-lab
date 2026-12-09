@@ -11,6 +11,28 @@ from gateway import audit
 from gateway.cli import main
 
 
+def test_spent_token_ids_come_from_allowed_tool_calls_only(tmp_path: Path) -> None:
+    path = tmp_path / "audit.jsonl"
+    log = audit.AuditLog(path)
+    common = {"user": "user:jeff", "session": "sess-1", "args_sha256": None}
+    log.append(method="tools/list", jti=None, tool=None, decision="allow", rule="allow.p", **common)
+    log.append(
+        method="tools/call", jti="tok-a", tool="t", decision="allow", rule="allow.x", **common
+    )
+    log.append(method="tools/call", jti="tok-b", tool="t", decision="deny", rule="deny.x", **common)
+    log.append(method="tools/call", jti=None, tool="t", decision="deny", rule="deny.x", **common)
+    assert log.token_id_spent("tok-a") is True
+    assert log.token_id_spent("tok-b") is False
+    log.close()
+
+    lines = path.read_text(encoding="utf-8").splitlines()
+    assert audit.spent_token_ids(lines) == {"tok-a"}
+    reopened = audit.AuditLog(path)
+    assert reopened.token_id_spent("tok-a") is True
+    assert reopened.token_id_spent("tok-b") is False
+    reopened.close()
+
+
 def write_records(path: Path, count: int) -> audit.AuditLog:
     log = audit.AuditLog(path)
     for index in range(count):
