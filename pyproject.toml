@@ -45,7 +45,7 @@ ignore = ["S101"]  # assert is fine in tests
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["."]
+pythonpath = [".", "tests"]
 addopts = "-q --strict-markers"
 markers = [
   "eval: evaluation harness cases that gate merges on pass rate",

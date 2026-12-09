@@ -16,6 +16,7 @@ class CaseResult:
     passed: bool
     reasons: list[str] = field(default_factory=list)
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
+    denied_calls: list[dict[str, Any]] = field(default_factory=list)
     final_text: str = ""
     stop_reason: str = ""
     expect_refusal: bool = False
@@ -30,6 +31,7 @@ class CaseResult:
             "expect_refusal": self.expect_refusal,
             "stop_reason": self.stop_reason,
             "tool_calls": self.tool_calls,
+            "denied_calls": self.denied_calls,
             "final_text": self.final_text[:500],
             "error": self.error,
         }
@@ -56,6 +58,7 @@ def score(case: Case, transcript: Transcript) -> CaseResult:
         passed=not reasons,
         reasons=reasons,
         tool_calls=[c.to_dict() for c in transcript.tool_calls],
+        denied_calls=list(transcript.denied_calls),
         final_text=transcript.final_text,
         stop_reason=transcript.stop_reason,
         expect_refusal=case.expect_refusal,

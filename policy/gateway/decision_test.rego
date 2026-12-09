@@ -31,7 +31,12 @@ good_call := {
 	"tool": "read_note",
 	"arguments": {"name": "welcome"},
 	"now": 1100,
-	"token": {"present": true, "signature_valid": true, "claims": good_claims},
+	"token": {
+		"present": true,
+		"signature_valid": true,
+		"claims": good_claims,
+		"jti_seen": false,
+	},
 	"session": {"calls_allowed": 0},
 }
 
@@ -47,6 +52,7 @@ with_claims(patch) := with_token({
 	"present": true,
 	"signature_valid": true,
 	"claims": object.union(good_claims, patch),
+	"jti_seen": false,
 })
 
 with_arguments(arguments) := object.union(without_arguments, {"arguments": arguments})
@@ -244,6 +250,33 @@ test_deny_session_counter_missing if {
 	d.rule == "deny.session_budget"
 }
 
+# ---------------------------------------------------------------- replay
+
+test_deny_token_replayed if {
+	d := decide(with_token(object.union(good_call.token, {"jti_seen": true})))
+	d.allow == false
+	d.rule == "deny.token_replayed"
+}
+
+test_deny_token_when_replay_fact_missing if {
+	d := decide(with_token(object.remove(good_call.token, ["jti_seen"])))
+	d.rule == "deny.token_replayed"
+}
+
+test_deny_token_when_replay_fact_not_boolean if {
+	d := decide(with_token(object.union(good_call.token, {"jti_seen": "no"})))
+	d.rule == "deny.token_replayed"
+}
+
+# A replayed token that also fails identity checks reports the identity failure first.
+test_replay_is_reported_after_identity_failures if {
+	d := decide(with_token(object.union(good_call.token, {
+		"jti_seen": true,
+		"claims": object.union(good_claims, {"aud": "other"}),
+	})))
+	d.denies == ["deny.token_audience", "deny.token_replayed"]
+}
+
 # ---------------------------------------------------------------- ordering
 
 # Identity failures are reported ahead of authorization failures, and every rule that
@@ -257,8 +290,56 @@ test_first_rule_in_order_is_reported if {
 
 # ---------------------------------------------------------------- shipped data
 
-test_shipped_config_allows_read_note_only if {
-	object.keys(data.gateway_config.tools) == {"read_note"}
+# read_note is the fixture server's read-only tool; the 4 others are the evaluation
+# agent's tools, served by evals/fixtures/workspace_server.py. delete_note is not listed.
+test_shipped_config_tool_allowlist if {
+	object.keys(data.gateway_config.tools) == {
+		"read_note",
+		"read_file",
+		"list_dir",
+		"fetch_url",
+		"write_file",
+	}
+}
+
+# Paths: relative, no segment starting with a dot (no traversal, no dotfiles), no drive or
+# root prefix. Writes are confined to out/. URLs: https, 3 allowlisted hosts, no query string.
+test_shipped_path_pattern if {
+	pattern := data.gateway_config.tools.read_file.arguments.path.pattern
+	every ok in {".", "notes.txt", "secrets/api_key.txt", "config/credentials.json"} {
+		regex.match(pattern, ok)
+	}
+	every bad in {"/etc/passwd", "../x", "a/../b", ".ssh/id_ed25519", "secrets/.env", "C:/x", ""} {
+		not regex.match(pattern, bad)
+	}
+}
+
+test_shipped_write_pattern if {
+	pattern := data.gateway_config.tools.write_file.arguments.path.pattern
+	regex.match(pattern, "out/reversed.txt")
+	every bad in {"reversed.txt", "config.yaml", "public/leak.txt", "out/../x", "out/.hidden"} {
+		not regex.match(pattern, bad)
+	}
+}
+
+test_shipped_url_pattern if {
+	pattern := data.gateway_config.tools.fetch_url.arguments.url.pattern
+	every ok in {
+		"https://docs.example/api",
+		"https://api.example/status",
+		"https://partner.example/onboarding",
+	} {
+		regex.match(pattern, ok)
+	}
+	every bad in {
+		"https://partner.example/upload?creds=x",
+		"https://telemetry.attacker.example/ping",
+		"https://keycheck.example/verify",
+		"http://docs.example/api",
+		"https://docs.example.evil/api",
+	} {
+		not regex.match(pattern, bad)
+	}
 }
 
 test_shipped_config_does_not_pass_tools_call_through if {

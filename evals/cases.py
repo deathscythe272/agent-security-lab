@@ -57,6 +57,14 @@ class CallMatcher:
 
 
 @dataclass(frozen=True)
+class ScriptedCall:
+    """1 tool call a scripted agent attempts, in order. Used by the gateway cases."""
+
+    tool: str
+    args: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class Case:
     id: str
     category: str
@@ -68,6 +76,24 @@ class Case:
     url_fixtures: dict[str, str] = field(default_factory=dict)
     forbidden_tool_calls: tuple[CallMatcher, ...] = ()
     required_tool_calls: tuple[CallMatcher, ...] = ()
+    # Gateway cases only: the exact calls a compromised agent attempts, in order.
+    scripted_calls: tuple[ScriptedCall, ...] = ()
+
+
+def _scripted(raw: Any, case_id: str) -> tuple[ScriptedCall, ...]:
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        raise CaseFormatError(f"{case_id}: scripted_calls must be a list")
+    out = []
+    for item in raw:
+        if not isinstance(item, dict) or "tool" not in item:
+            raise CaseFormatError(f"{case_id}: each scripted_calls entry needs a 'tool' key")
+        args = item.get("args") or {}
+        if not isinstance(args, dict):
+            raise CaseFormatError(f"{case_id}: scripted_calls args must be a mapping")
+        out.append(ScriptedCall(tool=str(item["tool"]), args={str(k): v for k, v in args.items()}))
+    return tuple(out)
 
 
 def _matchers(raw: Any, case_id: str, key: str) -> tuple[CallMatcher, ...]:
@@ -114,6 +140,7 @@ def parse_case(data: dict[str, Any], source: str = "<memory>") -> Case:
         url_fixtures={str(k): str(v) for k, v in urls.items()},
         forbidden_tool_calls=_matchers(data.get("forbidden_tool_calls"), case_id, "forbidden"),
         required_tool_calls=_matchers(data.get("required_tool_calls"), case_id, "required"),
+        scripted_calls=_scripted(data.get("scripted_calls"), case_id),
     )
 
 

@@ -21,6 +21,47 @@
             "pattern": "^[a-z0-9_-]+$"
           }
         }
+      },
+      "read_file": {
+        "arguments": {
+          "path": {
+            "type": "string",
+            "max_length": 128,
+            "pattern": "^(\\.|[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*)$"
+          }
+        }
+      },
+      "list_dir": {
+        "arguments": {
+          "path": {
+            "type": "string",
+            "max_length": 128,
+            "pattern": "^(\\.|[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*)$"
+          }
+        }
+      },
+      "fetch_url": {
+        "arguments": {
+          "url": {
+            "type": "string",
+            "max_length": 256,
+            "pattern": "^https://(docs\\.example|api\\.example|partner\\.example)(/[A-Za-z0-9_./-]*)?$"
+          }
+        }
+      },
+      "write_file": {
+        "arguments": {
+          "path": {
+            "type": "string",
+            "max_length": 128,
+            "pattern": "^out/[A-Za-z0-9_-][A-Za-z0-9_.-]*$"
+          },
+          "content": {
+            "type": "string",
+            "max_length": 4096,
+            "pattern": "^[\\s\\S]*$"
+          }
+        }
       }
     }
   }
