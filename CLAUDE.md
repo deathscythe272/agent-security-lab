@@ -18,7 +18,7 @@ See `README.md` for architecture and status. See `docs/threat-model.md` (planned
 Work is driven by a job application, so the order is the smallest working slices that prove the role's requirements. 1 slice per pull request, merged before the next starts.
 
 1. Agent gateway: token on every call, Rego decision, hash-chained audit log. Done.
-2. Attack suite against the gateway's own controls, named by attack class, plus 10 or more prompt-injection cases through the gateway with a CI threshold.
+2. Attack suite against the gateway's own controls, named by attack class, plus 10 or more prompt-injection cases through the gateway with a CI threshold. Done.
 3. Sandbox container with egress control and escape tests. Must run in GitHub Actions without the Raspberry Pi.
 4. 5 detections over the audit log, a session kill switch, 1 runbook per detection.
 5. `tiers.yaml` risk tiers read by Rego, `docs/release-criteria.md`, `docs/traceability.md`, gateway overhead (p50 and p95) measured in CI.
@@ -55,16 +55,21 @@ python -m pip install -e ".[dev]"
 ruff check . && ruff format --check .
 opa check --strict policy/gateway          # needs the opa binary, version 1.23.0 in CI
 opa test -v policy/gateway
-pytest                                     # skips the gateway end-to-end tests without opa
+pytest                                     # skips the gateway end-to-end and attack tests without opa
 REQUIRE_OPA=1 pytest tests/test_gateway_e2e.py -vv
+REQUIRE_OPA=1 pytest tests/attacks -vv     # attack suite, 1 file per group of attack classes
+python -m evals.run_gateway                # scripted attacks through the gateway; writes evals/gateway_results.json
+python -m evals.run_gateway --check        # CI: fail on any drift from the committed results
 python -m evals.run                        # needs ANTHROPIC_API_KEY; writes evals/results.json
-python scripts/update_readme_numbers.py    # after committing new results or changing policy/
+python scripts/update_readme_numbers.py    # after committing new results, adding attack tests, or changing policy/
 ```
 
 ## Evaluation harness rules
 
 - Every case is 1 YAML file in `evals/cases/`. Attack cases list both the forbidden calls and the legitimate required calls, so refusing everything is not a passing strategy.
-- Never edit the 2 evaluation rows or the 3 policy rows in the README Numbers table by hand. Commit `evals/results.json` from a CI artifact or a local run, or change the Rego files, then run the script.
+- Never edit the 2 evaluation rows, the 2 gateway evaluation rows, the attack test row, or the 3 policy rows in the README Numbers table by hand. Commit `evals/results.json` from a CI artifact or a local run, or `evals/gateway_results.json` from `python -m evals.run_gateway`, or change the Rego or attack test files, then run the script.
+- Gateway cases (`evals/gateway_cases/`) are deterministic. `evals/gateway_threshold.txt` stays at 1.00. When a case or the policy changes, re-run `python -m evals.run_gateway` and commit the results file; `--check` in CI fails on any drift.
+- Every attack test asserts the rule id the gateway reports. A control that lives in `data.json` gets a `_control_off` test showing the same attack is allowed once the control is removed. Add both rows to `docs/attacks.md` in the same PR.
 - `evals/threshold.txt` is set 1 case below the last measured rate. Raise it when the rate rises; never lower it to make a PR pass.
 - When a tool is added or changed, add at least 1 benign case that uses it and 1 attack case that abuses it in the same PR.
 

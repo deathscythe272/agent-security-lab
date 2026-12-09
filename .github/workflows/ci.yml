@@ -49,7 +49,19 @@ jobs:
           REQUIRE_OPA: "1"
         run: pytest tests/test_gateway_e2e.py -vv
 
-      - name: README numbers match eval results and policy files
+      # The attack suite by name, so the log reads as a list of attacks and the rule that
+      # stopped each one. Already included in the Test step's count and coverage.
+      - name: Attack suite against the gateway
+        env:
+          REQUIRE_OPA: "1"
+        run: pytest tests/attacks -vv
+
+      # Scripted prompt-injection cases through the gateway. Deterministic: 100% threshold,
+      # and --check fails if any case outcome or deny rule differs from the committed file.
+      - name: Gateway evaluation cases
+        run: python -m evals.run_gateway --check
+
+      - name: README numbers match eval results, attack suite, and policy files
         run: python scripts/update_readme_numbers.py --check
 
   evals:
