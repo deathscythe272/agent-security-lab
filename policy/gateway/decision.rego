@@ -11,9 +11,12 @@
 #     "tool": "read_note",
 #     "arguments": {"name": "welcome"},
 #     "now": 1796421660,
-#     "token": {"present": true, "signature_valid": true, "claims": {...}},
+#     "token": {"present": true, "signature_valid": true, "claims": {...}, "jti_seen": false},
 #     "session": {"calls_allowed": 0}
 #   }
+#
+# `jti_seen` is true when an allowed tools/call already carried this token id, so every
+# token is good for exactly 1 allowed call.
 #
 # Configuration lives in data.json under `gateway_config`.
 package gateway
@@ -30,6 +33,7 @@ deny_order := [
 	"deny.token_expired",
 	"deny.token_lifetime",
 	"deny.token_audience",
+	"deny.token_replayed",
 	"deny.tool_not_allowlisted",
 	"deny.argument_limit",
 	"deny.session_budget",
@@ -73,6 +77,8 @@ claims := input.token.claims
 clock_is_number if is_number(input.now)
 
 call_count_is_number if is_number(input.session.calls_allowed)
+
+jti_seen_is_boolean if is_boolean(input.token.jti_seen)
 
 arguments_is_object if is_object(input.arguments)
 
@@ -152,6 +158,20 @@ denies contains "deny.token_audience" if {
 	is_tool_call
 	claims_complete
 	claims.aud != cfg.audience
+}
+
+# Replay: a token id that an allowed call already carried. No replay fact at all is also a
+# deny; the gateway cannot prove the token is fresh.
+denies contains "deny.token_replayed" if {
+	is_tool_call
+	claims_complete
+	not jti_seen_is_boolean
+}
+
+denies contains "deny.token_replayed" if {
+	is_tool_call
+	claims_complete
+	input.token.jti_seen == true
 }
 
 # ---------------------------------------------------------------- authorization

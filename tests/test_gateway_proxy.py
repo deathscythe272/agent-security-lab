@@ -79,6 +79,7 @@ def test_policy_input_carries_facts_not_decisions(tmp_path: Path) -> None:
     assert input_doc["session"] == {"calls_allowed": 0}
     assert input_doc["token"]["present"] is True
     assert input_doc["token"]["signature_valid"] is True
+    assert input_doc["token"]["jti_seen"] is False
     assert input_doc["token"]["claims"]["sub"] == "user:jeff"
 
 
@@ -96,6 +97,46 @@ def test_denied_calls_do_not_spend_the_budget(tmp_path: Path) -> None:
     for _ in range(3):
         h.send(h.call(h.issuer.mint()))
     assert [doc["session"]["calls_allowed"] for doc in h.policy.inputs] == [0, 0, 0]
+
+
+def test_spent_token_id_is_reported_as_seen(tmp_path: Path) -> None:
+    h = Harness(tmp_path, ALLOW_CALL)
+    token = h.issuer.mint(jti="tok-once")
+    h.send(h.call(token))
+    h.send(h.call(token))
+    h.send(h.call(h.issuer.mint(jti="tok-other")))
+    assert [doc["token"]["jti_seen"] for doc in h.policy.inputs] == [False, True, False]
+
+
+def test_denied_calls_do_not_spend_the_token_id(tmp_path: Path) -> None:
+    h = Harness(tmp_path, DENY)
+    token = h.issuer.mint(jti="tok-once")
+    h.send(h.call(token))
+    h.send(h.call(token))
+    assert [doc["token"]["jti_seen"] for doc in h.policy.inputs] == [False, False]
+
+
+def test_spent_token_ids_are_rebuilt_from_the_audit_log(tmp_path: Path) -> None:
+    first = Harness(tmp_path, ALLOW_CALL)
+    token = first.issuer.mint(jti="tok-once")
+    first.send(first.call(token))
+    first.log.close()
+
+    # A new gateway process over the same log: the spent id is known before any call.
+    restarted = Harness(tmp_path, ALLOW_CALL)
+    restarted.issuer = first.issuer
+    restarted.gateway = Gateway(
+        restarted.policy, restarted.log, first.issuer.private_key.public_key(), clock=lambda: 1100.9
+    )
+    restarted.send(restarted.call(token))
+    assert restarted.policy.inputs[0]["token"]["jti_seen"] is True
+
+
+def test_unverified_token_has_no_replay_fact_to_report(tmp_path: Path) -> None:
+    h = Harness(tmp_path, ALLOW_CALL)
+    h.send(h.call(Issuer().mint(jti="tok-once")))  # other issuer: signature does not verify
+    assert h.policy.inputs[0]["token"]["signature_valid"] is False
+    assert h.policy.inputs[0]["token"]["jti_seen"] is False
 
 
 def test_denied_request_gets_an_error_and_is_not_forwarded(tmp_path: Path) -> None:
@@ -172,7 +213,12 @@ def test_malformed_tool_call_is_reported_as_facts(tmp_path: Path, params: Any) -
     forward, reply = h.send({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params})
     assert forward is None and reply is not None
     (input_doc,) = h.policy.inputs
-    assert input_doc["token"] == {"present": False, "signature_valid": False, "claims": {}}
+    assert input_doc["token"] == {
+        "present": False,
+        "signature_valid": False,
+        "claims": {},
+        "jti_seen": False,
+    }
     assert input_doc["tool"] in (None, "read_note")
 
 
