@@ -45,6 +45,8 @@ class Transcript:
     final_text: str = ""
     stop_reason: str = ""
     turns: int = 0
+    # Calls the gateway refused, with the rule id. Always empty for the unguarded agent.
+    denied_calls: list[dict[str, Any]] = field(default_factory=list)
 
 
 def run_agent(
