@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -309,6 +310,8 @@ def test_update_readme_numbers_and_check(tmp_path: Path) -> None:
     )
     args = ["--readme", str(readme), "--results", str(results)]
     args += ["--policy-dir", str(tmp_path / "no-policy")]
+    args += ["--gateway-results", str(tmp_path / "nope-gw.json")]
+    args += ["--attacks-dir", str(tmp_path / "no-attacks")]
 
     assert readme_numbers.main(["--check", *args]) == 1
     assert readme_numbers.main(args) == 0
@@ -324,6 +327,8 @@ def test_update_readme_numbers_noop_without_results(tmp_path: Path) -> None:
     missing = tmp_path / "nope.json"
     args = ["--readme", str(readme), "--results", str(missing)]
     args += ["--policy-dir", str(tmp_path / "no-policy")]
+    args += ["--gateway-results", str(tmp_path / "nope-gw.json")]
+    args += ["--attacks-dir", str(tmp_path / "no-attacks")]
     assert readme_numbers.main(["--check", *args]) == 0
 
 
@@ -351,6 +356,8 @@ def test_update_readme_numbers_counts_policy_files(tmp_path: Path) -> None:
     readme.write_text(POLICY_README, encoding="utf-8")
     args = ["--readme", str(readme), "--results", str(tmp_path / "nope.json")]
     args += ["--policy-dir", str(tmp_path / "policy")]
+    args += ["--gateway-results", str(tmp_path / "nope-gw.json")]
+    args += ["--attacks-dir", str(tmp_path / "no-attacks")]
 
     assert readme_numbers.main(["--check", *args]) == 1
     assert readme_numbers.main(args) == 0
@@ -361,8 +368,88 @@ def test_update_readme_numbers_counts_policy_files(tmp_path: Path) -> None:
     assert readme_numbers.main(["--check", *args]) == 0
 
 
+GATEWAY_README = """| Metric | Value |
+|---|---|
+| Attack tests against the gateway | 0 |
+| Gateway evaluation cases (scripted, through the gateway) | 0 |
+| Gateway pass rate | not run |
+"""
+
+ATTACK_FILE = """import pytest
+
+
+def test_plain() -> None:
+    pass
+
+
+@pytest.mark.parametrize(
+    "value",
+    [{"a": 1, "b": [1, 2]}, "x,y", ("t", "u"), 7],
+    ids=["dict", "str", "tuple", "int"],
+)
+def test_parametrized(value) -> None:
+    pass
+
+
+@pytest.mark.parametrize("arguments", ["welcome", ["welcome"], 7, None], ids=["s", "l", "i", "n"])
+def test_inline(arguments) -> None:
+    pass
+"""
+
+
+def test_update_readme_numbers_counts_gateway_rows_and_attack_tests(tmp_path: Path) -> None:
+    attacks = tmp_path / "attacks"
+    attacks.mkdir()
+    (attacks / "test_x.py").write_text(ATTACK_FILE, encoding="utf-8")
+    gateway_results = tmp_path / "gw.json"
+    gateway_results.write_text(
+        json.dumps({"total": 13, "passed": 13, "pass_rate": 1.0, "threshold": 1.0, "model": "s"})
+    )
+    readme = tmp_path / "README.md"
+    readme.write_text(GATEWAY_README, encoding="utf-8")
+    args = ["--readme", str(readme), "--results", str(tmp_path / "nope.json")]
+    args += ["--policy-dir", str(tmp_path / "no-policy")]
+    args += ["--gateway-results", str(gateway_results), "--attacks-dir", str(attacks)]
+
+    assert readme_numbers.count_attack_tests(attacks) == 1 + 4 + 4
+    assert readme_numbers.main(["--check", *args]) == 1
+    assert readme_numbers.main(args) == 0
+    text = readme.read_text(encoding="utf-8")
+    assert "| Attack tests against the gateway | 9 |" in text
+    assert "| Gateway evaluation cases (scripted, through the gateway) | 13 |" in text
+    assert "| Gateway pass rate | 100.0% (13 of 13 passed, threshold 100%) |" in text
+    assert readme_numbers.main(["--check", *args]) == 0
+
+
+def test_attack_test_count_matches_pytest_collection() -> None:
+    """The regex count must agree with what pytest collects, or the README row lies."""
+    import subprocess
+    import sys
+
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "tests/attacks",
+            "--collect-only",
+            "-q",
+            "-p",
+            "no:cacheprovider",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=readme_numbers.REPO_ROOT,
+    )
+    # -q prints 1 line per file: "tests/attacks/test_x.py: N"
+    per_file = re.findall(r"^tests/attacks/test_\w+\.py: (\d+)$", completed.stdout, re.MULTILINE)
+    assert per_file, completed.stdout
+    assert sum(map(int, per_file)) == readme_numbers.count_attack_tests(readme_numbers.ATTACKS_DIR)
+
+
 def test_shipped_policy_counts_match_the_policy_files() -> None:
     rows = readme_numbers.render_policy_rows(readme_numbers.POLICY_DIR)
     assert int(rows["Rego policies (guardrails + manifest checks)"]) >= 1
     assert int(rows["Rego unit tests"]) >= 30
-    assert int(rows["Gateway deny rules"]) == 10
+    assert int(rows["Gateway deny rules"]) == 11
