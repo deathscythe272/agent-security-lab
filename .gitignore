@@ -27,3 +27,7 @@ Thumbs.db
 # Scanner and eval output
 reports/
 eval-results/
+
+# Gateway run output and test keys
+audit.jsonl
+*.pub

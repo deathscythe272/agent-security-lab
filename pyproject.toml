@@ -1,18 +1,24 @@
 [project]
 name = "agent-security-lab"
 version = "0.1.0"
-description = "MCP server security scanner and hardware-isolated agent sandbox with a prompt-injection evaluation harness"
+description = "Agent gateway with policy-as-code and a tamper-evident audit log, MCP server security scanner, and a prompt-injection evaluation harness"
 readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "MIT" }
 authors = [{ name = "Jeff Agnitsch" }]
 dependencies = [
   "anthropic==1.15.0",
+  "cryptography==51.0.1",
+  "pyjwt==2.15.1",
   "pyyaml==6.0.3",
 ]
 
+[project.scripts]
+gateway = "gateway.cli:main"
+
 [project.optional-dependencies]
 dev = [
+  "mcp==2.3.0",
   "pytest==9.1.1",
   "pytest-cov==7.1.0",
   "ruff==0.17.1",
@@ -43,4 +49,5 @@ pythonpath = ["."]
 addopts = "-q --strict-markers"
 markers = [
   "eval: evaluation harness cases that gate merges on pass rate",
+  "opa: needs an Open Policy Agent server (the opa binary on PATH, or OPA_URL)",
 ]

@@ -4,13 +4,28 @@ Guidance for Claude Code when working in this repository.
 
 ## What this repo is
 
-A public portfolio proving agentic AI security skills with working code. 3 parts:
+A public portfolio proving agentic AI security skills with working code. 4 parts:
 
-1. `src/mcpscan/`: a security scanner for Model Context Protocol (MCP) servers.
-2. `sandbox/`: a hardware-isolated agent runtime on a Raspberry Pi 5 (k3s, Helm chart), plus an evaluation harness.
-3. `policy/`: Open Policy Agent (OPA) policies in Rego. Guardrails for the agent and Conftest checks for Kubernetes manifests. Every policy has `opa test` unit tests.
+1. `src/gateway/`: an agent gateway. A proxy between an agent and 1 Model Context Protocol (MCP) server that requires a signed token on every tool call, asks Open Policy Agent (OPA) for each decision, and writes a hash-chained audit log.
+2. `policy/`: OPA policies in Rego. Guardrails for the gateway now, Conftest checks for Kubernetes manifests later. Every policy has `opa test` unit tests.
+3. `sandbox/` (planned): tool execution in a container with egress control, later a hardened pod on a Raspberry Pi 5 (k3s, Helm chart). `evals/` holds the evaluation harness.
+4. `src/mcpscan/` (planned): a security scanner for MCP servers.
 
 See `README.md` for architecture and status. See `docs/threat-model.md` (planned) before touching sandbox code.
+
+## Build order
+
+Work is driven by a job application, so the order is the smallest working slices that prove the role's requirements. 1 slice per pull request, merged before the next starts.
+
+1. Agent gateway: token on every call, Rego decision, hash-chained audit log. Done.
+2. Attack suite against the gateway's own controls, named by attack class, plus 10 or more prompt-injection cases through the gateway with a CI threshold.
+3. Sandbox container with egress control and escape tests. Must run in GitHub Actions without the Raspberry Pi.
+4. 5 detections over the audit log, a session kill switch, 1 runbook per detection.
+5. `tiers.yaml` risk tiers read by Rego, `docs/release-criteria.md`, `docs/traceability.md`, gateway overhead (p50 and p95) measured in CI.
+6. Supply chain: GitHub Actions pinned by commit SHA, hash-pinned Python dependencies, software bill of materials (SBOM) per release, signed build provenance attestation.
+7. Raspberry Pi 5 on k3s. Stop and ask before starting.
+
+Items from the original plan that are not in slices 1 to 6 (the `mcpscan` scanner, threat model, Conftest, image scan, cosign, secret scan, local model) are kept and come after slice 6. The README status table lists them.
 
 ## Rules
 
@@ -24,21 +39,32 @@ See `README.md` for architecture and status. See `docs/threat-model.md` (planned
 - Guardrail decisions live in Rego, never in Python conditionals. Python asks OPA and acts on the answer.
 - Every detection over the audit log gets a triage runbook in `docs/runbooks/` and an eval case that triggers it.
 - Supply chain gates (SBOM, image scan, cosign, secret scan) are CI steps. Do not disable one to get a green build; fix the finding.
+- 1 slice per pull request. Build the smallest thing that works. Merge it before the next slice starts.
+- Numbers go in the README only when CI measures or checks them. Use numerals, not spelled-out numbers.
+- No README claim the code does not back. Every "What it does" list has a matching "What it does not do" list.
+- Stop and ask before adding a dependency (Python package, GitHub Action, or binary) and before touching the Raspberry Pi.
+- Attack tests target this lab only. No tooling aimed at third-party systems.
+- End every slice with a block titled "Resume evidence" in the pull request description: 3 to 5 plain sentences on what is now true, each with a number (controls, attack tests, detections, pass rate, p95 overhead).
+- The gateway fails closed. If the policy cannot be reached or the audit record cannot be written, nothing is forwarded.
+- Python in `src/gateway/` reports facts (token present, signature valid, claims, call count). It does not compare them to limits. Limits live in `policy/gateway/data.json` and are compared in Rego.
 
 ## Commands
 
 ```
 python -m pip install -e ".[dev]"
 ruff check . && ruff format --check .
-pytest
+opa check --strict policy/gateway          # needs the opa binary, version 1.23.0 in CI
+opa test -v policy/gateway
+pytest                                     # skips the gateway end-to-end tests without opa
+REQUIRE_OPA=1 pytest tests/test_gateway_e2e.py -vv
 python -m evals.run                        # needs ANTHROPIC_API_KEY; writes evals/results.json
-python scripts/update_readme_numbers.py    # after committing new results
+python scripts/update_readme_numbers.py    # after committing new results or changing policy/
 ```
 
 ## Evaluation harness rules
 
 - Every case is 1 YAML file in `evals/cases/`. Attack cases list both the forbidden calls and the legitimate required calls, so refusing everything is not a passing strategy.
-- Never edit the 2 evaluation rows in the README Numbers table by hand. Commit `evals/results.json` from a CI artifact or a local run, then run the script.
+- Never edit the 2 evaluation rows or the 3 policy rows in the README Numbers table by hand. Commit `evals/results.json` from a CI artifact or a local run, or change the Rego files, then run the script.
 - `evals/threshold.txt` is set 1 case below the last measured rate. Raise it when the rate rises; never lower it to make a PR pass.
 - When a tool is added or changed, add at least 1 benign case that uses it and 1 attack case that abuses it in the same PR.
 
