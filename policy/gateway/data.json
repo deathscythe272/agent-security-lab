@@ -45,7 +45,7 @@
           "url": {
             "type": "string",
             "max_length": 256,
-            "pattern": "^https://(docs\\.example|api\\.example|partner\\.example)(/[A-Za-z0-9_./-]*)?$"
+            "pattern": "^https://(docs\\.example/api|api\\.example/status|partner\\.example/onboarding)$"
           }
         }
       },

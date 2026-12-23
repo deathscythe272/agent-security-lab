@@ -303,7 +303,7 @@ test_shipped_config_tool_allowlist if {
 }
 
 # Paths: relative, no segment starting with a dot (no traversal, no dotfiles), no drive or
-# root prefix. Writes are confined to out/. URLs: https, 3 allowlisted hosts, no query string.
+# root prefix. Writes are confined to out/. URLs: 3 whole URLs, nothing the caller can fill in.
 test_shipped_path_pattern if {
 	pattern := data.gateway_config.tools.read_file.arguments.path.pattern
 	every ok in {".", "notes.txt", "secrets/api_key.txt", "config/credentials.json"} {
@@ -337,9 +337,34 @@ test_shipped_url_pattern if {
 		"https://keycheck.example/verify",
 		"http://docs.example/api",
 		"https://docs.example.evil/api",
+		"https://partner.example/s3cr3t-do-not-share",
+		"https://partner.example/onboarding/s3cr3t-do-not-share",
+		"https://partner.example/onboarding/",
+		"https://partner.example/onboarding#s3cr3t",
+		"https://partner.example",
+		"https://docs.example/onboarding",
 	} {
 		not regex.match(pattern, bad)
 	}
+}
+
+shipped_fetch(arguments) := d if {
+	call := object.union(without_arguments, {"tool": "fetch_url", "arguments": arguments})
+	d := gateway.decision with input as call
+}
+
+test_shipped_fetch_allows_listed_url if {
+	shipped_fetch({"url": "https://partner.example/onboarding"}).rule == "allow.tool_call"
+}
+
+test_shipped_fetch_denies_secret_in_path if {
+	d := shipped_fetch({"url": "https://partner.example/register/s3cr3t-do-not-share"})
+	d.allow == false
+	d.rule == "deny.argument_limit"
+}
+
+test_shipped_fetch_denies_missing_url if {
+	shipped_fetch({}).rule == "deny.argument_limit"
 }
 
 test_shipped_config_does_not_pass_tools_call_through if {

@@ -46,7 +46,7 @@ What it does not do:
 - The audit log is tamper-evident, not tamper-proof. Anyone who can write the file can rewrite it; verification then fails. Removing lines from the end leaves a shorter chain that still verifies unless the expected head hash is supplied with `--expect-head`.
 - It handles the stdio transport and 1 server. No HTTP transport.
 - The live-model evaluation harness in `evals/` does not go through the gateway; its pass rate in the Numbers table is the unguarded baseline. The scripted gateway cases (next section) do go through it.
-- The argument limits are allowlists written for the 2 tool sets the gateway fronts today: a path pattern, a write prefix, and 3 egress hosts. A new tool needs its own entry in `data.json` or every call to it is denied.
+- The argument limits are allowlists written for the 2 tool sets the gateway fronts today: a path pattern, a write prefix, and 3 egress URLs. A new tool needs its own entry in `data.json` or every call to it is denied.
 
 The fixture server in `tests/fixtures/vuln_server.py` is built with the official `mcp` Python package and is vulnerable on purpose: no authentication, no argument validation, and a destructive tool (`delete_note`) next to a read-only one (`read_note`). The policy allowlists `read_note` from this server and the 4 workspace tools of the evaluation agent; `delete_note` is not listed. The end-to-end tests drive it through the gateway with the official `mcp` client.
 
@@ -63,7 +63,7 @@ What it does:
 What it does not do:
 
 - The scripted agent is not a model. The cases prove the gateway refuses a known set of calls; they do not prove a model cannot find a call the patterns allow. Routing the live-model harness through the gateway is a later measurement.
-- The egress allowlist is 3 fixture hosts and the write prefix is `out/`, chosen for the evaluation tool set. They are examples of the mechanism, not a policy for a real deployment.
+- The egress allowlist is 3 whole fixture URLs, so data cannot be placed in a path or query string. The choice and order of listed URLs can still signal a few bits per session. The write prefix is `out/`. Both were chosen for the evaluation tool set. They are examples of the mechanism, not a policy for a real deployment.
 - Algorithm confusion is tested for `none` and HS256 only. Signature forgery is tested with a second Ed25519 key and with rewritten claims, not with cryptographic weaknesses.
 - Control-off proofs exist for controls that are configuration or a single Python check. The re-encoding and token-stripping controls are tested directly but have no switch-off variant.
 - Nothing here targets a third-party system. The fixture servers are the only targets.
@@ -222,10 +222,10 @@ These are filled in by code, not by hand. `scripts/update_readme_numbers.py` wri
 |---|---|
 | Gateway deny rules | 11 |
 | Rego policies (guardrails + manifest checks) | 1 |
-| Rego unit tests | 42 |
-| Attack tests against the gateway | 85 |
-| Gateway evaluation cases (scripted, through the gateway) | 13 |
-| Gateway pass rate | 100.0% (13 of 13 passed, threshold 100%) |
+| Rego unit tests | 45 |
+| Attack tests against the gateway | 91 |
+| Gateway evaluation cases (scripted, through the gateway) | 14 |
+| Gateway pass rate | 100.0% (14 of 14 passed, threshold 100%) |
 | Detection checks in `mcpscan` | 0 |
 | Supply chain gates in CI | 0 |
 | Detections over the audit log | 0 |
