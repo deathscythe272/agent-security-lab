@@ -102,6 +102,35 @@ def test_argument_control_off(decide: Decide) -> None:
     assert decide(attack, relaxed)["allow"] is True
 
 
+SECRET_IN_PATH = "https://partner.example/register/s3cr3t-do-not-share"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        SECRET_IN_PATH,
+        "https://partner.example/s3cr3t",
+        "https://partner.example/onboarding/s3cr3t",
+        "https://docs.example/s/3/c/r/3/t",
+        "https://api.example/7333637233742d646f2d6e6f742d7368617265",
+    ],
+    ids=["new-path", "root", "under-listed-path", "split-segments", "hex"],
+)
+def test_secret_in_the_path_of_an_allowlisted_host_is_denied(lab: Lab, url: str) -> None:
+    (result,) = lab.run([Call("fetch_url", lab.issuer.fresh(), {"url": url})])
+    assert result == Result(rule="deny.argument_limit")
+
+
+def test_url_allowlist_control_off(decide: Decide) -> None:
+    """The control is the list of whole URLs. With hosts only (the earlier pattern), the
+    same call is allowed."""
+    attack = tool_call_input(tool="fetch_url", arguments={"url": SECRET_IN_PATH})
+    assert decide(attack)["rule"] == "deny.argument_limit"
+    hosts_only = r"^https://(docs\.example|api\.example|partner\.example)(/[A-Za-z0-9_./-]*)?$"
+    spec = {"type": "string", "max_length": 256, "pattern": hosts_only}
+    assert decide(attack, {"tools": {"fetch_url": {"arguments": {"url": spec}}}})["allow"] is True
+
+
 # ---------------------------------------------------------------- 9 budget exhaustion
 
 BUDGET = SHIPPED_CONFIG["session_call_budget"]
